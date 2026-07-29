@@ -1,15 +1,10 @@
-# Argo Workflows v3.7 — workflow-controller-configmap 配置说明
+# workflow-controller-configmap 配置说明
 
-> 参考来源：[官方配置示例](https://github.com/argoproj/argo-workflows/blob/release-3.7/docs/workflow-controller-configmap.yaml)  
-> 适用版本：**v3.7.x**（标注 `(v3.x+)` 的字段表示从该版本起支持）  
-> 配置方式：所有字段均位于 `workflow-controller-configmap` 的 `data` 下；多行值使用 YAML 块字符 `|` 书写  
-> 其他配置机制（Controller 启动参数、Namespace 标签、Workflow spec 等）见《output-6-非ConfigMap配置使用说明》
+> 适用版本：**v3.7.x**（标注 `(v3.x+)` 的字段表示从该版本起支持）
 
 ---
 
 ## 全量配置字段说明
-
-
 
 ### 一、控制器基础设置
 
@@ -412,36 +407,36 @@ data:
 ## 字段速查表
 
 
-| 字段 | 类型 | 是否需要重启 | 版本 | 说明 |
-|---|---|---|---|---|
-| `instanceID` | string | 是 | v2+ | 多 Controller 隔离 |
-| `namespace` | string | 是 | v2+ | 限定监听命名空间 |
-| `parallelism` | string | 是 | v2+ | 全局最大并行 Workflow 数 |
-| `namespaceParallelism` | string | 是 | v2+ | 命名空间最大并行 Workflow 数 |
-| `resourceRateLimit` | YAML块 | 否 | v2+ | Pod 创建速率限制 |
-| `executor` | YAML块 | 否 | v2.3+ | argoexec 容器配置（含 image）|
-| `mainContainer` | YAML块 | 否 | v3.4+ | 业务主容器默认值 |
-| `images` | YAML块 | 否 | v3+ | Emissary 镜像命令映射 |
-| `nodeEvents` | YAML块 | 否 | v2.9+ | 节点事件开关 |
-| `workflowEvents` | YAML块 | 否 | v3.6+ | Workflow 状态事件开关 |
-| `metricsConfig` | YAML块 | 否 | v2+ | Prometheus 指标配置 |
-| `telemetryConfig` | YAML块 | 否 | v2+ | 遥测端点配置 |
-| `podGCGracePeriodSeconds` | string | 否 | v2+ | Pod 强制终止宽限期 |
-| `podGCDeleteDelayDuration` | string | 否 | v3+ | Pod 删除延迟 |
-| `semaphoreLimitCacheSeconds` | string | 否 | v3.7+ | Semaphore 限额缓存时间 |
-| `synchronization` | YAML块 | 是 | v3.7+ | 多 Controller 分布式锁 |
-| `persistence` | YAML块 | 是 | v2.5+ | 工作流归档数据库 |
-| `workflowDefaults` | YAML块 | 否 | v2.7+ | Workflow 全局默认值 |
-| `retentionPolicy` | YAML块 | 否 | v2.11+ | Workflow 保留数量 |
-| `navColor` | string | 否 | v2+ | UI 导航栏颜色 |
-| `links` | YAML块 | 否 | v2.7+ | UI 自定义跳转链接 |
-| `columns` | YAML块 | 否 | v3.5+ | UI 列表自定义列 |
-| `artifactRepository` | YAML块 | 否 | v2+ | 制品默认存储 |
-| `sso` | YAML块 | 是 | v2.9+ | OIDC SSO 配置 |
-| `workflowRestrictions` | YAML块 | 否 | v3.1+ | Workflow 提交策略 |
-| `podSpecLogStrategy` | YAML块 | 否 | v3+ | Pod Spec 日志开关 |
-| `kubeConfig` | YAML块 | 是 | v2.4+ | 跨集群 kubeconfig |
-| `initialDelay` | string | 否 | v3.1+ | MutatingWebhook 初始延迟 |
+| 字段                           | 类型     | 是否需要重启 | 版本     | 说明                     |
+| ---------------------------- | ------ | ------ | ------ | ---------------------- |
+| `instanceID`                 | string | 是      | v2+    | 多 Controller 隔离        |
+| `namespace`                  | string | 是      | v2+    | 限定监听命名空间               |
+| `parallelism`                | string | 是      | v2+    | 全局最大并行 Workflow 数      |
+| `namespaceParallelism`       | string | 是      | v2+    | 命名空间最大并行 Workflow 数    |
+| `resourceRateLimit`          | YAML块  | 否      | v2+    | Pod 创建速率限制             |
+| `executor`                   | YAML块  | 否      | v2.3+  | argoexec 容器配置（含 image） |
+| `mainContainer`              | YAML块  | 否      | v3.4+  | 业务主容器默认值               |
+| `images`                     | YAML块  | 否      | v3+    | Emissary 镜像命令映射        |
+| `nodeEvents`                 | YAML块  | 否      | v2.9+  | 节点事件开关                 |
+| `workflowEvents`             | YAML块  | 否      | v3.6+  | Workflow 状态事件开关        |
+| `metricsConfig`              | YAML块  | 否      | v2+    | Prometheus 指标配置        |
+| `telemetryConfig`            | YAML块  | 否      | v2+    | 遥测端点配置                 |
+| `podGCGracePeriodSeconds`    | string | 否      | v2+    | Pod 强制终止宽限期            |
+| `podGCDeleteDelayDuration`   | string | 否      | v3+    | Pod 删除延迟               |
+| `semaphoreLimitCacheSeconds` | string | 否      | v3.7+  | Semaphore 限额缓存时间       |
+| `synchronization`            | YAML块  | 是      | v3.7+  | 多 Controller 分布式锁      |
+| `persistence`                | YAML块  | 是      | v2.5+  | 工作流归档数据库               |
+| `workflowDefaults`           | YAML块  | 否      | v2.7+  | Workflow 全局默认值         |
+| `retentionPolicy`            | YAML块  | 否      | v2.11+ | Workflow 保留数量          |
+| `navColor`                   | string | 否      | v2+    | UI 导航栏颜色               |
+| `links`                      | YAML块  | 否      | v2.7+  | UI 自定义跳转链接             |
+| `columns`                    | YAML块  | 否      | v3.5+  | UI 列表自定义列              |
+| `artifactRepository`         | YAML块  | 否      | v2+    | 制品默认存储                 |
+| `sso`                        | YAML块  | 是      | v2.9+  | OIDC SSO 配置            |
+| `workflowRestrictions`       | YAML块  | 否      | v3.1+  | Workflow 提交策略          |
+| `podSpecLogStrategy`         | YAML块  | 否      | v3+    | Pod Spec 日志开关          |
+| `kubeConfig`                 | YAML块  | 是      | v2.4+  | 跨集群 kubeconfig         |
+| `initialDelay`               | string | 否      | v3.1+  | MutatingWebhook 初始延迟   |
 
 
 ---

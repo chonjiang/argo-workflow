@@ -1,8 +1,7 @@
-# Argo Workflows v3.7 — 非 ConfigMap 配置使用说明
+# 非 ConfigMap 配置使用说明
 
 > 适用版本：**v3.7.x**  
-> 本文档梳理所有**不在** `workflow-controller-configmap` 中的配置机制，包括 Controller 启动参数、Namespace 级标签、Workflow spec 级字段等。  
-> ConfigMap 字段详见《output-5-configmap配置说明》
+> 本文档梳理包括 Controller/Server **环境变量**、启动参数、Namespace 级标签、Workflow spec 级字段等。
 
 ---
 
@@ -10,17 +9,47 @@
 
 Argo Workflows 的配置分散在多个层级，按生效范围从大到小：
 
-| 层级 | 方式 | 生效范围 | 动态生效 |
-|---|---|---|---|
-| Controller 级 | `workflow-controller-configmap` | 全集群 | 大部分是 |
-| Controller 级 | Controller Deployment 启动参数 | 全集群 | 否（需重启）|
-| Namespace 级 | Kubernetes Namespace 标签 | 单命名空间 | **是** |
-| Workflow 级 | Workflow / WorkflowTemplate `spec` | 单次提交 | — |
-| Workflow 级 | 用户自定义 ConfigMap（Semaphore 限额、制品仓库）| 引用该 ConfigMap 的 Workflow | 实时生效 |
+
+| 层级                    | 方式                                               | 生效范围       | 动态生效                            |
+| --------------------- | ------------------------------------------------ | ---------- | ------------------------------- |
+| Controller / Server 级 | ConfigMap；Deployment `env` / `args`              | 全集群        | ConfigMap 大部分是；`env`/`args` 需重启 |
+| Namespace 级           | Kubernetes Namespace 标签                          | 单命名空间      | **是**                           |
+| Workflow 级            | Workflow `spec`；用户自定义 ConfigMap（Semaphore、制品仓库等） | 单次提交 / 引用方 | spec 随提交；用户 ConfigMap 限额实时生效    |
+
+
+
+
+## 一、Controller Deployment 环境变量
+
+修改 `workflow-controller` / `argo-server` Deployment 的 `env`，**滚动重启后生效**。
+
+
+| 变量                                         | 默认（v3.7） | 说明                                                          | 建议                                                                  |
+| ------------------------------------------ | -------- | ----------------------------------------------------------- | ------------------------------------------------------------------- |
+| `POD_NAMES`                                | `v2`     | 控制任务 Pod 命名规范；**controller 与 server 须同值**；仅对新创建 Workflow 生效 | 格式：`v1` = `<node-id>`；`v2` = `<workflowName>-<templateName>-<hash>` |
+| `PROMETHEUS_LEGACY_NAME_VALIDATION_SCHEME` | `false`  | 自定义指标名中 `.`/`-` 是否按旧规则替换为 `_`                               | 仅当 Workflow 自定义指标含 `.`/`-` 时设 `true`                                |
+| `ARGO_REMOVE_PVC_PROTECTION_FINALIZER`     | `true`   | Workflow 删 PVC 时是否主动去掉 pvc-protection                       | 一般保持 `true`；需与老集群删除时序完全一致时再设 `false`                                |
+| `ARGO_EVENT_ASYNC_DISPATCH`                | 同步       | Webhook 事件是否异步派发                                            | 仅 webhook 客户端超时时考虑 `true`                                           |
+| `ARGO_TRACE`                               | 关闭       | 调试追踪日志                                                      | 排查时临时开启                                                             |
+| `LEADER_ELECTION_IDENTITY`                 | （官方清单已配） | 多副本选主身份                                                     | 保持官方 `fieldRef: metadata.name` 即可                                   |
+
+
+```yaml
+# workflow-controller / argo-server 的 containers[].env（示例）
+env:
+  - name: POD_NAMES
+    value: "v1"    # 与现网 v3.3.6 对齐；切 v2 时两边都改
+  # - name: PROMETHEUS_LEGACY_NAME_VALIDATION_SCHEME
+  #   value: "true"
+  # - name: ARGO_REMOVE_PVC_PROTECTION_FINALIZER
+  #   value: "false"
+```
 
 ---
 
-## 一、Controller Deployment 启动参数
+
+
+## 二、Controller Deployment 启动参数
 
 修改 `workflow-controller` Deployment 的 `args` 字段，**重启后生效**。
 
@@ -31,8 +60,6 @@ args:
 
   # ── 并发与性能 ────────────────────────────────────────────────────────────
   - --workflow-workers                # Workflow 协程数（默认 32，高并发场景可调大）
-  - "64"
-  - --pod-workers                     # Pod 状态同步协程数（默认 32）
   - "64"
   - --burst                           # kube-apiserver 客户端突发请求上限（默认 30）
   - "50"
@@ -53,23 +80,31 @@ args:
 
 **常用参数说明**：
 
-| 参数 | 默认值 | 说明 |
-|---|---|---|
-| `--workflow-workers` | 32 | Workflow 并发处理协程数，高并发场景建议 ≥64 |
-| `--pod-workers` | 32 | Pod 事件同步协程数，大量 Pod 场景建议 ≥64 |
-| `--qps` | 20 | kube-apiserver 客户端稳定 QPS |
-| `--burst` | 30 | kube-apiserver 客户端突发上限 |
-| `--log-format` | text | `json` 格式便于 EFK/Loki 结构化采集 |
-| `--log-level` | info | 排查问题时临时改为 `debug` |
-| `--managed-namespace` | 空（全局）| 命名空间级安装时指定，限制 Controller 只监听该 NS |
 
-> **注意**：`--executor-image`（旧版指定 argoexec 镜像）在 v3.4+ 已被 ConfigMap `executor.image` 字段替代。两者可共存，但 CLI 参数优先级更高。
+| 参数                    | 默认值   | 说明                               |
+| --------------------- | ----- | -------------------------------- |
+| `--workflow-workers`  | 32    | Workflow 并发处理协程数，高并发场景建议 ≥64     |
+| `--qps`               | 20    | kube-apiserver 客户端稳定 QPS         |
+| `--burst`             | 30    | kube-apiserver 客户端突发上限           |
+| `--log-format`        | text  | `json` 格式便于 EFK/Loki 结构化采集       |
+| `--log-level`         | info  | 排查问题时临时改为 `debug`                |
+| `--managed-namespace` | 空（全局） | 命名空间级安装时指定，限制 Controller 只监听该 NS |
+
+
+> **注意**：  
+>
+> 1. `--executor-image`（旧版指定 argoexec 镜像）在 v3.4+ 已被 ConfigMap `executor.image` 替代；两者共存时 CLI 优先。
+> 2. `--pod-workers` **在 v3.7 已移除**（Pod informer 直写队列），勿再配置，写了也会被忽略。
 
 ---
 
-## 二、Namespace 级配置（Kubernetes 对象标签）
 
-### 2.1 动态命名空间并行度（v3.7 新增）
+
+## 三、Namespace 级配置
+
+
+
+### 3.1 动态命名空间并行度（v3.7 新增）
 
 给 Kubernetes **Namespace 对象**打标签，为单个命名空间设置独立的并行度上限。该值**实时生效**，Controller 持续监听变化，无需重启。
 
@@ -100,11 +135,13 @@ rules:
 
 ---
 
-## 三、Workflow spec 级配置
+
+
+## 四、Workflow spec 级配置
 
 在每个 Workflow 或 WorkflowTemplate 的 `spec` 中配置，**仅对当次提交生效**，优先级高于 ConfigMap `workflowDefaults`。
 
-### 3.1 排队优先级
+### 4.1 排队优先级
 
 ```yaml
 spec:
@@ -112,7 +149,9 @@ spec:
   priority: 10
 ```
 
-### 3.2 Workflow 内部并行度
+
+
+### 4.2 Workflow 内部并行度
 
 ```yaml
 spec:
@@ -120,7 +159,9 @@ spec:
   parallelism: 8
 ```
 
-### 3.3 自动清理（TTL 策略）
+
+
+### 4.3 自动清理（TTL 策略）
 
 ```yaml
 spec:
@@ -130,7 +171,9 @@ spec:
     secondsAfterCompletion: 172800 # 任意结果完成后 48 小时删除（优先级低于上两项）
 ```
 
-### 3.4 Pod GC（任务 Pod 回收）
+
+
+### 4.4 Pod GC（任务 Pod 回收）
 
 覆盖 ConfigMap 中的全局 `podGCGracePeriodSeconds` / `podGCDeleteDelayDuration`，精细控制单次 Workflow 的 Pod 回收行为：
 
@@ -147,7 +190,9 @@ spec:
     deleteDelayDuration: 60s
 ```
 
-### 3.5 并发同步（Semaphore / Mutex）
+
+
+### 4.5 并发同步（Semaphore / Mutex）
 
 通过引用**用户自定义 ConfigMap** 的键值控制跨 Workflow 的并发上限。与 `workflow-controller-configmap` 无关，由用户自行创建和维护，锁限额修改后**实时生效**。
 
@@ -183,14 +228,18 @@ spec:
 
 **Semaphore vs Mutex 选择**：
 
-| | Semaphore | Mutex |
-|---|---|---|
-| 并发数 | ≥1（由 ConfigMap 值决定）| 严格 = 1 |
-| 限额存储 | 用户 ConfigMap | 无（名称即锁） |
-| 动态修改上限 | 支持（改 ConfigMap 即生效）| 不适用 |
-| 适用场景 | GPU 槽位、API 调用频率限制 | 数据库迁移、单例任务 |
 
-### 3.6 调度约束
+|        | Semaphore           | Mutex      |
+| ------ | ------------------- | ---------- |
+| 并发数    | ≥1（由 ConfigMap 值决定） | 严格 = 1     |
+| 限额存储   | 用户 ConfigMap        | 无（名称即锁）    |
+| 动态修改上限 | 支持（改 ConfigMap 即生效） | 不适用        |
+| 适用场景   | GPU 槽位、API 调用频率限制   | 数据库迁移、单例任务 |
+
+
+
+
+### 4.6 调度约束
 
 ```yaml
 spec:
@@ -216,7 +265,9 @@ spec:
                 values: ["cn-north-1"]
 ```
 
-### 3.7 Pod 元数据注入
+
+
+### 4.7 Pod 元数据注入
 
 ```yaml
 spec:
@@ -226,12 +277,14 @@ spec:
       argon.imgo.tv/workflow-type: training
       argon.imgo.tv/team: cv
     annotations:
-      # Admiralty 跨集群调度触发注解（Argon 核心用法）
-      multicluster.admiralty.io/elect: ""
-      multicluster.admiralty.io/use-constraints: ""
+      # Admiralty 跨集群调度触发注解（历史用法；直投多 Argo 后不再需要）
+      # multicluster.admiralty.io/elect: ""
+      # multicluster.admiralty.io/use-constraints: ""
 ```
 
-### 3.8 镜像拉取密钥
+
+
+### 4.8 镜像拉取密钥
 
 ```yaml
 spec:
@@ -240,7 +293,9 @@ spec:
     - name: default-registry-secret
 ```
 
-### 3.9 服务账户
+
+
+### 4.9 服务账户
 
 ```yaml
 spec:
@@ -248,7 +303,9 @@ spec:
   serviceAccountName: argon-argo-workflow
 ```
 
-### 3.10 制品仓库引用
+
+
+### 4.10 制品仓库引用
 
 通过引用**用户自定义 ConfigMap** 覆盖全局制品存储配置，适合多环境/多存储场景：
 
@@ -271,7 +328,7 @@ data:
   s3-cn-north-1: |
     s3:
       endpoint: s3.cn-north-1.amazonaws.com.cn
-      bucket: argon-artifacts
+      bucket: argon-workflows
       region: cn-north-1
       accessKeySecret:
         name: s3-credentials
@@ -283,7 +340,9 @@ data:
 
 ---
 
-## 四、ServiceAccount 注解（SSO RBAC 委托）
+
+
+## 五、ServiceAccount 注解（SSO RBAC 委托）
 
 仅在 Argo Server 使用 `--auth-mode=sso` 时生效。通过 ServiceAccount 上的注解将 OIDC 用户/组映射到 Kubernetes 权限，支持**按命名空间独立配置**访问控制：
 
@@ -321,23 +380,29 @@ roleRef:
 
 ---
 
-## 五、配置机制速查汇总
 
-| 配置机制 | 配置位置 | 生效范围 | 动态生效 | 典型用途 |
-|---|---|---|---|---|
-| `workflow-controller-configmap` | ConfigMap | 全集群 | 大部分是 | 系统级全局行为 |
-| `--workflow-workers` / `--pod-workers` | Deployment args | 全集群 | 否（需重启）| 高并发性能调优 |
-| `--log-format json` | Deployment args | 全集群 | 否（需重启）| 结构化日志接入 |
-| `--managed-namespace` | Deployment args | 全集群 | 否（需重启）| 命名空间级安装隔离 |
-| Namespace 标签 `parallelism-limit` | `kubectl label namespace` | 单命名空间 | **是** | 多租户并行度差异化 |
-| `spec.priority` | Workflow spec | 单次提交 | — | 紧急任务插队 |
-| `spec.parallelism` | Workflow spec | 单次提交 | — | 控制单 Workflow 内并行 |
-| `spec.ttlStrategy` | Workflow spec | 单次提交 | — | 单次任务自动清理 |
-| `spec.podGC` | Workflow spec | 单次提交 | — | 精细控制 Pod 回收 |
-| `spec.synchronization` | Workflow spec + 用户 ConfigMap | 跨 Workflow | 限额实时生效 | 资源并发保护 |
-| `spec.podMetadata` | Workflow spec | 单次提交所有 Pod | — | 标签注入、Admiralty 调度 |
-| `spec.nodeSelector` / `tolerations` | Workflow spec | 单次提交所有 Pod | — | 调度约束 |
-| `spec.imagePullSecrets` | Workflow spec | 单次提交所有 Pod | — | 私有仓库拉取 |
-| `spec.serviceAccountName` | Workflow spec | 单次提交 | — | 指定执行权限 SA |
-| `artifactRepositoryRef` | Workflow spec + 用户 ConfigMap | 单次提交 | — | 按需切换制品存储 |
-| ServiceAccount 注解 `rbac-rule` | ServiceAccount | 命名空间 SSO 用户 | 是 | SSO RBAC 权限映射 |
+
+## 六、配置机制速查汇总
+
+
+| 配置机制                                | 配置位置                         | 生效范围        | 动态生效   | 典型用途                     |
+| ----------------------------------- | ---------------------------- | ----------- | ------ | ------------------------ |
+| `workflow-controller-configmap`     | ConfigMap                    | 全集群         | 大部分是   | 系统级全局行为                  |
+| `POD_NAMES` **等 env**               | Deployment `env`             | 全集群         | 否（需重启） | **Pod 命名对齐、PVC/指标等行为开关** |
+| `--workflow-workers`                | Deployment args              | 全集群         | 否（需重启） | 高并发性能调优                  |
+| `--log-format json`                 | Deployment args              | 全集群         | 否（需重启） | 结构化日志接入                  |
+| `--managed-namespace`               | Deployment args              | 全集群         | 否（需重启） | 命名空间级安装隔离                |
+| Namespace 标签 `parallelism-limit`    | `kubectl label namespace`    | 单命名空间       | **是**  | 多租户并行度差异化                |
+| `spec.priority`                     | Workflow spec                | 单次提交        | —      | 紧急任务插队                   |
+| `spec.parallelism`                  | Workflow spec                | 单次提交        | —      | 控制单 Workflow 内并行         |
+| `spec.ttlStrategy`                  | Workflow spec                | 单次提交        | —      | 单次任务自动清理                 |
+| `spec.podGC`                        | Workflow spec                | 单次提交        | —      | 精细控制 Pod 回收              |
+| `spec.synchronization`              | Workflow spec + 用户 ConfigMap | 跨 Workflow  | 限额实时生效 | 资源并发保护                   |
+| `spec.podMetadata`                  | Workflow spec                | 单次提交所有 Pod  | —      | 标签注入、调度注解                |
+| `spec.nodeSelector` / `tolerations` | Workflow spec                | 单次提交所有 Pod  | —      | 调度约束                     |
+| `spec.imagePullSecrets`             | Workflow spec                | 单次提交所有 Pod  | —      | 私有仓库拉取                   |
+| `spec.serviceAccountName`           | Workflow spec                | 单次提交        | —      | 指定执行权限 SA                |
+| `artifactRepositoryRef`             | Workflow spec + 用户 ConfigMap | 单次提交        | —      | 按需切换制品存储                 |
+| ServiceAccount 注解 `rbac-rule`       | ServiceAccount               | 命名空间 SSO 用户 | 是      | SSO RBAC 权限映射            |
+
+

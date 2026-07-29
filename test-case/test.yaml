@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Config
+clusters:
+  - cluster:
+      certificate-authority-data: LS0tLS1CR...
+      server: https://10.2xx.12x.xxx:6443
+    name: kube110
+contexts:
+  - context:
+      cluster: kube110
+      user: admiralty
+    name: kube110-admiralty-context
+current-context: kube110-admiralty-context
+users:
+  - name: admiralty
+    user:
+      token: eyJh...
