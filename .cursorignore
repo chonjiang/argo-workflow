@@ -5,7 +5,7 @@
 .git/
 
 # —— 参考 dump / 个人任务（体积与噪音大，需要时用 @ 显式打开）——
-yaml/
+
 task/
 
 # —— 超大官方安装清单（CRD 为主；改配置时用 @deploy/install.yaml 显式引用）——

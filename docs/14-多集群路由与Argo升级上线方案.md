@@ -8,7 +8,7 @@
 
 ## 1. 原则
 
-1. **先上 Argon 多集群路由，再按集群升 Argo。**
+1. **先完成工作集群侧准备，再在 master 上线 Argon 路由；路由上线后再按集群升 master Argo。**
 2. **仍有 Admiralty 跨集群任务时，master Argo 不得升到 3.6+。**
 3. **按集群灰度直投，禁止路由切流与全网升版本叠在同一窗口。**
 
@@ -16,9 +16,11 @@
 
 ## 2. 上线顺序
 
+现网工作集群已在跑（Admiralty）。正式改 master 上的 Argon 之前，先把各工作集群 Argo、ns 资源与连通配置准备齐全。
+
 ```mermaid
 flowchart LR
-    S1["① Argon 路由上线<br/>master 路径等价现网"] --> S2["② 工作集群装 Argo<br/>+ ns 资源同步"]
+    S1["① 工作集群准备<br/>Argo + ns 同步 + 连通"] --> S2["② Argon 路由上线<br/>master 路径等价现网"]
     S2 --> S3["③ 灰度直投<br/>绕开 Admiralty"]
     S3 --> S4["④ 下线 Admiralty"]
     S4 --> S5["⑤ master Argo<br/>3.3.6 → 3.7"]
@@ -26,13 +28,13 @@ flowchart LR
 
 | 步骤 | 动作 | 通过标准 |
 |------|------|----------|
-| ① | 部署 Argon 路由版本；ConfigMap 配置 `argoServers`（至少含 `master`） | Registry 正常；master 路径 Job/Cron/控制面与现网等价（TC-01/02） |
-| ② | 各工作集群安装本地 Argo；backend ns 资源同步就绪（docs/12、13） | Argon 可连目标集群 Argo gRPC；冒烟 Workflow 可跑完 |
+| ① | 各工作集群安装本地 Argo；backend ns 资源同步；kubeconfig / WorkCluster / `argoServers` 条目准备就绪（docs/12、13） | 目标集群 Argo 冒烟通过；从 master 网络可达 gRPC；1.22 集群试 3.7 结论已记录 |
+| ② | 部署 Argon 路由版本；ConfigMap 写入已备好的 `argoServers`（含 `master` 与目标 WC） | Registry 正常；master 路径 Job/Cron/控制面与现网等价（TC-01/02）；**先不切直投流量** |
 | ③ | 按业务/命名空间灰度：`workCluster=<WC_UID>` 直投 | WF 仅在目标集群；无 Admiralty elect；状态/日志闭环（TC-03/04） |
 | ④ | 直投稳定后，等 Admiralty **在途清零**，再卸载 / 停用 Admiralty | 无 proxy-delegate 在途；无新任务再走 Admiralty |
 | ⑤ | 升级 master Argo 3.3.6 → 3.7 | 本集群任务正常；默认值按 output-9 对齐 |
 
-回滚：步骤 ①～③ 可将流量切回 master / 回滚 Argon；**⑤ 前**勿升 master（master 升到 3.7 后不可再靠 Admiralty 回滚跨集群）。
+回滚：步骤 ②～③ 可将流量切回 master / 回滚 Argon；**⑤ 前**勿升 master（升到 3.7 后不可再靠 Admiralty 回滚跨集群）。步骤 ① 为旁路准备，一般不影响现网 Admiralty 在途任务。
 
 ---
 
@@ -44,7 +46,7 @@ flowchart LR
 
 | 做法 | 说明 |
 |------|------|
-| 先试 3.7 | 该集群装 3.7 冒烟；跑通则直投灰度（发版注明非官方支持） |
+| 先试 3.7 | 该集群装 3.7 冒烟；跑通则纳入直投灰度（发版注明非官方支持） |
 | 不通则退 | 改装 3.3.6 或 3.4 再直投；或该集群暂留 Admiralty（期间 master 不得升 3.6+） |
 
 ### 3.2 安装工作集群 Argo 对在途 Pod
@@ -71,8 +73,8 @@ flowchart LR
 
 ## 5. 验收清单
 
-- [ ] ① Argon 路由上线，master 路径回归通过  
-- [ ] ② 目标工作集群 Argo 冒烟通过（含 1.22 集群试 3.7 结论已记录）  
+- [ ] ① 工作集群 Argo / ns 同步 / 连通准备完成（含 1.22 试 3.7 结论）  
+- [ ] ② Argon 路由上线，master 路径回归通过  
 - [ ] ③ 直投灰度：资源落点、状态、日志正确，无串集群  
 - [ ] ④ Admiralty 在途清零并下线完成  
 - [ ] ⑤ master 升 3.7 通过  

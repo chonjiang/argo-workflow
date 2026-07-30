@@ -60,7 +60,7 @@ Argo ≥ 3.6 将任务完成收敛为同集群 `WorkflowTaskResult`：
 
 ```mermaid
 flowchart LR
-    A["1. 上线 Argon 多集群路由<br/>先保证 master 路径等价现网"] --> B["2. 工作集群：Argo 3.7<br/>+ ns 资源同步就绪"]
+    A["1. 工作集群准备<br/>Argo + ns 同步 + 连通"] --> B["2. 上线 Argon 多集群路由<br/>master 路径等价现网"]
     B --> C["3. 灰度：新任务直投工作集群<br/>绕开 Admiralty"]
     C --> D["4. 在途清零后<br/>下线 Admiralty（R11）"]
     D --> E["5. 升级 master<br/>Argo 3.3.6 → 3.7"]
@@ -70,8 +70,8 @@ flowchart LR
 
 | # | 动作 | 通过标准 | 备注 |
 |---|------|----------|------|
-| 1 | 部署 Argon 路由分支；ConfigMap 配置 `argoServers`（至少含 `master`） | master 路径 Job/Cron/控制面与现网等价；Registry 启动正常（对齐 TC-01/02） | 工作集群 key 可先配好但不切流量 |
-| 2 | 工作集群安装本地 Argo + ns 资源同步就绪 | Argon 能连目标集群 Argo gRPC；直投前置资源齐全（docs/12、docs/13） | K8s 1.22 集群见 §7.1：可先试 3.7，不通再退 3.3.6/3.4 |
+| 1 | 各工作集群安装本地 Argo；backend ns 资源同步；kubeconfig / WorkCluster / `argoServers` 条目备齐 | 目标集群 Argo 冒烟通过；master 可达其 gRPC（docs/12、13） | 现网 WC 已在跑；正式改 master 前先做准备。1.22 见 §7.1：先试 3.7 |
+| 2 | 部署 Argon 路由分支；ConfigMap 写入已备好的 `argoServers` | master 路径 Job/Cron/控制面与现网等价；Registry 启动正常（TC-01/02） | **先不切直投**；准备工作未完成勿上 Argon 路由 |
 | 3 | 灰度：选定业务/命名空间，`workCluster=<WC_UID>` 直投 | WF **只**在目标集群；无 Admiralty elect；状态/日志闭环（对齐 TC-03/04） | 出问题可把流量切回 master / 暂缓直投 |
 | 4 | 直投稳定、Admiralty **在途清零**后，卸载 / 停用 Admiralty（R11） | 无 proxy-delegate 在途；无新任务再走 Admiralty | 先于 master 升级，避免 3.7 下误用跨集群 |
 | 5 | 升级 **master** Argo 3.3.6 → 3.7 | 本集群任务状态/日志正常；配置按 output-9 对齐默认值漂移 | Admiralty 已下线后再升；升后不可再靠 Admiralty 回滚跨集群 |
@@ -101,6 +101,7 @@ flowchart LR
 
 | 阶段 | 关注点 |
 |------|--------|
+| 工作集群准备 | 本地 Argo 冒烟；ns 资源；gRPC 连通；1.22 试 3.7 结论 |
 | Argon 路由上线 | 启动日志 Registry；master 创建 Job 的 `BackendInfo.WorkCluster`；控制面不串集群 |
 | 工作集群直投灰度 | 目标集群 `argo list`；无 Admiralty 注解；节点状态推进；日志按 Job UID 可达 |
 | 卸 Admiralty | 确认无在途 proxy/delegate；新任务 100% 直投或仅 master 本集群 |
@@ -146,4 +147,4 @@ flowchart LR
 ## 八、一句话
 
 **架构先解锁安全升级路径，版本后跟；先升版本会踩死 Admiralty 跨集群。**  
-落地节奏：**Argon 路由 → 工作集群装 Argo 并直投灰度（1.22 先试 3.7，不通再退旧版）→ 卸 Admiralty → 升 master**。
+落地节奏：**工作集群准备（装 Argo / ns 同步，1.22 先试 3.7）→ Argon 路由上线 → 直投灰度 → 卸 Admiralty → 升 master**。
