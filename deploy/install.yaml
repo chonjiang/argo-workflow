@@ -3085,6 +3085,7 @@ metadata:
   name: argo-server
   namespace: argo
 spec:
+  type: NodePort
   ports:
   - name: web
     port: 2746
@@ -3115,6 +3116,8 @@ spec:
       containers:
       - args:
         - server
+        - '--secure=false'
+        - '--auth-mode=server'
         env:
         # 须与 workflow-controller 同为 v1
         - name: POD_NAMES
@@ -3128,7 +3131,7 @@ spec:
           httpGet:
             path: /
             port: 2746
-            scheme: HTTPS
+            scheme: HTTP
           initialDelaySeconds: 10
           periodSeconds: 20
         securityContext:

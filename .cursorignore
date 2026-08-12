@@ -9,4 +9,3 @@
 task/
 
 # —— 超大官方安装清单（CRD 为主；改配置时用 @deploy/install.yaml 显式引用）——
-deploy/
